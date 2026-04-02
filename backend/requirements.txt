@@ -1,0 +1,15 @@
+# Web Sunucusu
+fastapi==0.110.0
+uvicorn==0.27.1
+
+# AI ve LLM (Gemini için)
+google-generativeai==0.4.1
+python-dotenv==1.0.1
+
+# PDF Oluşturma
+markdown==3.6
+xhtml2pdf==0.2.16
+reportlab==4.1.0
+
+# Veri Doğrulama (FastAPI ile gelir ama explicit belirtelim)
+pydantic==2.6.1
