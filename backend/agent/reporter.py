@@ -5,7 +5,6 @@ from markdown import markdown
 from xhtml2pdf import pisa
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfbase.pdfmetrics import registerFontFamily
 
 TURKISH_MONTHS = {
     1: "Ocak", 2: "Şubat", 3: "Mart", 4: "Nisan",
@@ -13,25 +12,61 @@ TURKISH_MONTHS = {
     9: "Eylül", 10: "Ekim", 11: "Kasım", 12: "Aralık"
 }
 
-# ─── REPORTLAB DOĞRUDAN FONT KAYDI ───────────────────────────────────────────
-# xhtml2pdf'in @font-face Temp klasörü çökme bug'ını baypas ediyoruz.
-# Dosyaları doğrudan okuyup belleğe kaydediyoruz.
-FONT_DIR = "C:/Windows/Fonts"
+# ─── FONT HACK (XHTML2PDF BUG BYPASS) ───────────────────────────────────────
+def _setup_turkish_fonts():
+    """
+    Windows'ta xhtml2pdf'in CSS @font-face ile Temp klasöründe patlaması ve 
+    dosya yolu bulunamadığında Türkçe karakterleri yutması sorununu tamamen aşar.
+    Sistemdeki gerçek font dosyasını bulup, xhtml2pdf'in arka planda aradığı 
+    varsayılan İngilizce fontların (Helvetica ve Courier) üzerine zorla yazar.
+    """
+    def _get_font_path(font_names):
+        # Hem sistem fontlarını hem de kullanıcı seviyesindeki fontları tara
+        search_dirs = [
+            "C:/Windows/Fonts",
+            os.path.join(os.environ.get('LOCALAPPDATA', 'C:/'), "Microsoft", "Windows", "Fonts"),
+            os.path.join(os.environ.get('APPDATA', 'C:/'), "Microsoft", "Windows", "Fonts")
+        ]
+        for sdir in search_dirs:
+            if not os.path.exists(sdir): continue
+            try:
+                # Küçük/büyük harf duyarsız arama
+                files = {f.lower(): f for f in os.listdir(sdir)}
+                for fname in font_names:
+                    if fname.lower() in files:
+                        return os.path.join(sdir, files[fname.lower()]).replace("\\", "/")
+            except:
+                pass
+        return None
 
-try:
-    pdfmetrics.registerFont(TTFont('TrArial', os.path.join(FONT_DIR, "arial.ttf")))
-    pdfmetrics.registerFont(TTFont('TrArial-Bold', os.path.join(FONT_DIR, "arialbd.ttf")))
-    pdfmetrics.registerFont(TTFont('TrArial-Italic', os.path.join(FONT_DIR, "ariali.ttf")))
-    registerFontFamily('TrArial', normal='TrArial', bold='TrArial-Bold', italic='TrArial-Italic')
-    
-    # Kod blokları için Courier
-    pdfmetrics.registerFont(TTFont('TrMono', os.path.join(FONT_DIR, "cour.ttf")))
-    registerFontFamily('TrMono', normal='TrMono')
-except Exception as e:
-    print(f"[WARN] Font yüklenirken hata: {e}")
+    # Arial yoksa Calibri, o da yoksa Tahoma bul
+    reg = _get_font_path(["arial.ttf", "calibri.ttf", "tahoma.ttf", "segoeui.ttf"])
+    bld = _get_font_path(["arialbd.ttf", "calibrib.ttf", "tahomabd.ttf", "segoeuib.ttf"])
+    ita = _get_font_path(["ariali.ttf", "calibrii.ttf", "segoeuii.ttf"])
+    mon = _get_font_path(["cour.ttf", "consola.ttf", "lucon.ttf"])
+
+    if reg:
+        try:
+            # ReportLab ana damarına girip Helvetica'yı Türkçe TTF ile eziyoruz!
+            pdfmetrics.registerFont(TTFont('Helvetica', reg))
+            pdfmetrics.registerFont(TTFont('Helvetica-Bold', bld or reg))
+            pdfmetrics.registerFont(TTFont('Helvetica-Oblique', ita or reg))
+            pdfmetrics.registerFont(TTFont('Helvetica-BoldOblique', ita or reg))
+            
+            if mon:
+                pdfmetrics.registerFont(TTFont('Courier', mon))
+                pdfmetrics.registerFont(TTFont('Courier-Bold', mon))
+                pdfmetrics.registerFont(TTFont('Courier-Oblique', mon))
+                pdfmetrics.registerFont(TTFont('Courier-BoldOblique', mon))
+                
+            print(f"[OK] Türkçe Karakter Bypass Aktif! Bulunan Font: {reg}")
+        except Exception as e:
+            print(f"[WARN] Font bypass başarısız: {e}")
+
+_setup_turkish_fonts()
 
 
-# ─── Kod Bloğu İşleme (Tablo Yapısı) ────────────────────────────────────────
+# ─── Kod Bloğu İşleme (Tablo Yapısı - Sorunsuz Çalışan Kısım) ───────────────
 def _process_code_blocks(html: str) -> str:
     def _format_block(m):
         raw = m.group(1)
@@ -78,8 +113,7 @@ def _process_code_blocks(html: str) -> str:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# CSS Içinden @font-face Tamamen Kaldırıldı! 
-# Tüm etiketlere doğrudan 'TrArial' zorunlu kılındı.
+# CSS Içinden @font-face tamamen silindi! Tüm fontlar Helvetica (yani ezilmiş Türkçe font) oldu.
 CSS = """
 @page {
     size: A4;
@@ -94,12 +128,8 @@ CSS = """
     }
 }
 
-/* Tüm HTML elementlerine TrArial basıyoruz ki Türkçe patlamasın */
-body, p, div, span, li, ul, ol, table, td, th, h1, h2, h3, h4, h5, h6 {
-    font-family: 'TrArial', sans-serif;
-}
-
 body {
+    font-family: Helvetica, sans-serif;
     font-size: 10.5pt;
     line-height: 1.70;
     color: #1a1a1a;
@@ -137,16 +167,16 @@ th { font-weight: bold; background-color: #dde8f5; border: 0.5pt solid #6699cc; 
 td { border: 0.5pt solid #b0c4de; padding: 3pt 7pt; text-align: left; }
 tr:nth-child(even) td { background-color: #f2f7fd; }
 
-/* ── KOD BLOKLARI (Tablo Olarak Revize Edildi) ── */
+/* ── KOD BLOKLARI ── */
 table.code-table { width: 100%; border: none; border-left: 3pt solid #3b82f6; background-color: #f6f8fa; margin-top: 8pt; margin-bottom: 12pt; }
 table.code-table td { border: none; background-color: transparent; padding: 2pt 6pt; }
 table.code-table tr:nth-child(even) td { background-color: transparent; }
-td.code-num { width: 25pt; font-family: 'TrMono'; font-size: 8pt; color: #9ca3af; text-align: right; border-right: 0.5pt solid #d1d5db; }
-td.code-line { font-family: 'TrMono'; font-size: 8.5pt; color: #24292f; text-align: left; }
-pre.code-pre { margin: 0; padding: 0; font-family: 'TrMono'; font-size: 8.5pt; }
+td.code-num { width: 25pt; font-family: Courier, monospace; font-size: 8pt; color: #9ca3af; text-align: right; border-right: 0.5pt solid #d1d5db; }
+td.code-line { font-family: Courier, monospace; font-size: 8.5pt; color: #24292f; text-align: left; }
+pre.code-pre { margin: 0; padding: 0; font-family: Courier, monospace; font-size: 8.5pt; }
 
 /* Inline kod */
-code { font-family: 'TrMono'; font-size: 9pt; background-color: #eef2f7; color: #1a4070; padding: 1pt 3pt; }
+code { font-family: Courier, monospace; font-size: 9pt; background-color: #eef2f7; color: #1a4070; padding: 1pt 3pt; }
 blockquote { border-left: 3pt solid #4a90d9; margin-left: 8pt; margin-top: 7pt; margin-bottom: 7pt; padding: 3pt 10pt; color: #444; font-style: italic; background-color: #f5f9ff; }
 hr { border-top: 0.5pt solid #ccc; margin: 10pt 0; }
 """
@@ -230,7 +260,6 @@ class ReportConverter:
                 full_html.encode("utf-8"),
                 dest=f,
                 encoding="utf-8"
-                # link_callback tamamen kaldırıldı, beladan kurtulduk
             )
 
         if status.err:
